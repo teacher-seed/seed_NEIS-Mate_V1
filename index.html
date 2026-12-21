@@ -353,6 +353,7 @@
         <span>학급 미입력 현황 체크 (이름 클릭 시 개별 화면 이동)</span>
         <div class="row">
           <span class="note" style="margin:0;">총 <strong id="studentCount">0</strong>명</span>
+          <button type="button" id="btnSyncTeacherNow" class="small outline-accent">이전 자료 끌어오기 · 현황 반영</button>
           <button type="button" id="btnOpenBulk" class="small outline-accent">엑셀(학번·이름) 일괄 등록</button>
           <button type="button" id="btnOpenSingle" class="small">학생 1명 추가</button>
           <button type="button" id="btnClearSample" class="small">연습용 샘플 삭제</button>
@@ -502,6 +503,7 @@
           <label class="note" style="margin:0;">목업 학생 전환:</label>
           <select id="studentLoginSelect" style="width:auto;"></select>
           <span id="draftAutosaveNote" class="note" style="margin:0;">로컬 임시저장 준비됨</span>
+          <button type="button" id="btnSyncStudentNow" class="small outline-accent">최신 활동·내 자료 반영</button>
           <button type="button" id="btnDownloadStudent" class="small">작성 내용 다운로드(.txt)</button>
         </div>
 
@@ -857,23 +859,63 @@
         isFlushingQueue = false;
       }
 
-      async function refreshStateFromGas() {
-        if (!requireTeacherRole('현황 새로고침')) return;
-        if (!config.gasUrl) return alert('교사 초기 설정에서 GAS 웹앱 URL을 먼저 저장하세요.');
-        setSyncNote('현황 불러오는 중...');
-        const res = await callGasWithRetry('loadState', {}, { maxRetries: 2, queueOnFail: false });
+      // 교사 화면: 시트에서 최신 명단·활동명·학생 입력 자료 끌어오기
+      async function pullLatestForTeacher(showAlert = false) {
+        if (!config.gasUrl || state.role !== 'teacher' || !teacherUnlocked) return;
+        setSyncNote('최신 현황 반영 중...');
+        const res = await callGasWithRetry('loadState', {}, { maxRetries: 1, queueOnFail: false });
         if (res?.ok && res.state) {
           const s = res.state;
           if (s.config?.workspaceName) config.workspaceName = s.config.workspaceName;
           if (s.config?.conditions) config.conditions = Object.assign({ '자율': '', '진로': '', '행특': '' }, s.config.conditions);
-          if (Array.isArray(s.activities) && s.activities.length) state.activities = s.activities;
+          if (Array.isArray(s.activities) && s.activities.length) {
+            state.activities = s.activities;
+            safeSave(STORAGE_KEYS.activities, state.activities);
+          }
           if (Array.isArray(s.students)) state.students = s.students;
-          state.facts = s.facts || {}; state.drafts = s.drafts || {}; state.refines = s.refines || {}; state.versions = s.versions || {};
+          state.facts = s.facts || {};
+          state.drafts = s.drafts || {};
+          state.refines = s.refines || {};
+          state.versions = s.versions || {};
           renderAll();
-          alert('구글 시트 기준으로 최신 현황을 불러왔습니다.');
-        } else {
-          alert('불러오기에 실패했습니다. URL과 배포 권한을 확인해 주세요.');
+          if (showAlert) alert('구글 시트의 최신 자료와 입력 현황을 화면에 반영했습니다.');
+        } else if (showAlert) {
+          alert('최신 자료를 불러오지 못했습니다. GAS URL과 배포 상태를 확인해 주세요.');
         }
+      }
+
+      // 학생 화면: 시트에서 최신 활동명 + 본인 이전 입력 자료 끌어오기
+      async function pullLatestForStudent(showAlert = false) {
+        if (!config.gasUrl || !studentSession) return;
+        setSyncNote('최신 활동명·내 자료 확인 중...');
+        const [stRes, meRes] = await Promise.all([
+          callGasWithRetry('loadState', {}, { maxRetries: 1, queueOnFail: false }),
+          callGasWithRetry('loadStudentState', {
+            studentId: studentSession.studentId,
+            token: studentSession.token
+          }, { maxRetries: 1, queueOnFail: false })
+        ]);
+
+        if (stRes?.ok && Array.isArray(stRes.state?.activities) && stRes.state.activities.length) {
+          state.activities = stRes.state.activities;
+          safeSave(STORAGE_KEYS.activities, state.activities);
+          if (!state.activities.some(a => a.id === state.selectedActivityId)) {
+            state.selectedActivityId = state.activities[0].id;
+          }
+        }
+        if (meRes?.ok && meRes.student) {
+          const idx = state.students.findIndex(s => s.id === meRes.student.id);
+          if (idx !== -1) state.students[idx] = Object.assign({}, state.students[idx], meRes.student);
+          else state.students.push(meRes.student);
+        }
+        renderStudentView();
+        if (showAlert) alert('최신 활동명과 내 입력 자료를 반영했습니다.');
+      }
+
+      async function refreshStateFromGas() {
+        if (!requireTeacherRole('현황 새로고침')) return;
+        if (!config.gasUrl) return alert('교사 초기 설정에서 GAS 웹앱 URL을 먼저 저장하세요.');
+        await pullLatestForTeacher(true);
       }
 
       function getLocalDraftKey(studentId) {
@@ -984,13 +1026,14 @@
             <button type="button" class="small" data-del-act="${a.id}" style="padding:1px 5px;">삭제</button>
           </div>
         `).join('');
-        wrap.querySelectorAll('[data-del-act]').forEach(btn => btn.addEventListener('click', () => {
+        wrap.querySelectorAll('[data-del-act]').forEach(btn => btn.addEventListener('click', async () => {
           if (state.activities.length <= 1) return alert('최소 1개는 남겨야 합니다.');
           state.activities = state.activities.filter(a => a.id !== btn.dataset.delAct);
           if (!state.activities.some(a => a.id === state.selectedActivityId)) state.selectedActivityId = state.activities[0].id;
           safeSave(STORAGE_KEYS.activities, state.activities);
-          callGasWithRetry('saveActivities', { activities: state.activities });
           renderAll();
+          await callGasWithRetry('saveActivities', { activities: state.activities });
+          await pullLatestForTeacher(false);
         }));
       }
 
@@ -1281,14 +1324,19 @@
       $('gateTeacherBtn')?.addEventListener('click', async () => {
         if (!(await ensureTeacherAccess())) return;
         switchRole('teacher');
+        pullLatestForTeacher(false);
       });
 
       $('roleGateBtn')?.addEventListener('click', () => switchRole('gate'));
       $('roleTeacherBtn')?.addEventListener('click', async () => {
         if (!(await ensureTeacherAccess())) return;
         switchRole('teacher');
+        pullLatestForTeacher(false);
       });
       $('roleStudentBtn')?.addEventListener('click', () => switchRole('student'));
+
+      $('btnSyncTeacherNow')?.addEventListener('click', () => pullLatestForTeacher(true));
+      $('btnSyncStudentNow')?.addEventListener('click', () => pullLatestForStudent(true));
 
       $('btnFlushQueue')?.addEventListener('click', flushPendingQueue);
       $('btnRefreshState')?.addEventListener('click', refreshStateFromGas);
@@ -1427,12 +1475,10 @@
           return;
         }
         const res = await callGasWithRetry('loginStudent', { studentId, password }, { maxRetries: 1, queueOnFail: false });
-        if (!res?.ok || !res.session) { $('loginErrorText').textContent = '학번 또는 비밀번호를 확인해 주세요.'; return;
-        }
-
+        if (!res?.ok || !res.session) { $('loginErrorText').textContent = '학번 또는 비밀번호를 확인해 주세요.'; return; }
         studentSession = Object.assign({}, res.session, { usedInitialPassword: password === studentId });
 
-        // ▼ 추가: 학생 로그인 시 구글 시트 Activities 탭의 최신 활동명 자동 동기화
+        // 학생 로그인 시 구글 시트 Activities 탭의 최신 활동명 자동 동기화
         const stateRes = await callGasWithRetry('loadState', {}, { maxRetries: 1, queueOnFail: false });
         if (stateRes?.ok && Array.isArray(stateRes.state?.activities) && stateRes.state.activities.length) {
           state.activities = stateRes.state.activities;
@@ -1441,7 +1487,7 @@
             state.selectedActivityId = state.activities[0].id;
           }
         }
-        // ▲ 추가 끝
+
         const idx = state.students.findIndex(s => s.id === res.student.id);
         if (idx !== -1) state.students[idx] = Object.assign({}, state.students[idx], res.student);
         else if (res.student) state.students.push(res.student);
@@ -1504,23 +1550,25 @@
       });
       $('btnClearSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('설정 초기화')) return;
-        config = { workspaceName: 'NEIS-Mate', gasUrl: 'https://script.google.com/macros/s/AKfycbzCcgO-zHithJ0eAoUqB-eetCQtLgfnaWU9S8y-uwcoZtPRgaNSo8c00QCfhJDnBlzB/exec', conditions: { '자율': '', '진로': '', '행특': '' } };
+        config = { workspaceName: 'NEIS-Mate', gasUrl: 'https://script.google.com/macros/s/AKfycbxmAZwAqiqIX05o7yHYISQ9DHA0zg66ykpKfeQGG76sR7mnSzXqQWIdRykrAAUY99X3Xw/exec', conditions: { '자율': '', '진로': '', '행특': '' } };
         try { localStorage.removeItem(STORAGE_KEYS.config); } catch (_) {}
         closeModal('setupModal'); renderAll();
       });
 
       $('deadlineInput')?.addEventListener('change', renderAll);
 
-      $('btnAddActivity')?.addEventListener('click', () => {
+      $('btnAddActivity')?.addEventListener('click', async () => {
         const area = $('newActArea').value, title = $('newActTitle').value.trim(), hint = $('newActHint').value.trim();
         if (!title) return alert('활동명을 입력해 주세요.');
         state.activities.push({ id: 'act_' + Date.now(), area, title, hint });
         safeSave(STORAGE_KEYS.activities, state.activities);
         $('newActTitle').value = ''; $('newActHint').value = '';
-        renderAll(); callGasWithRetry('saveActivities', { activities: state.activities });
+        renderAll();
+        await callGasWithRetry('saveActivities', { activities: state.activities });
+        await pullLatestForTeacher(false);
       });
 
-      $('btnImportBulk')?.addEventListener('click', () => {
+      $('btnImportBulk')?.addEventListener('click', async () => {
         const raw = $('bulkPasteInput').value.trim();
         if (!raw) return alert('붙여넣은 내용이 없습니다.');
         let added = 0;
@@ -1533,17 +1581,19 @@
         }
         $('bulkPasteInput').value = ''; closeModal('bulkStudentModal'); renderAll();
         alert(`${added}명 등록 완료`);
-        callGasWithRetry('saveStudents', { students: state.students });
+        await callGasWithRetry('saveStudents', { students: state.students });
+        await pullLatestForTeacher(false);
       });
 
-      $('btnAddSingle')?.addEventListener('click', () => {
+      $('btnAddSingle')?.addEventListener('click', async () => {
         const id = $('singleStuId').value.trim(), name = $('singleStuName').value.trim(), career = $('singleStuCareer').value.trim() || '미정';
         if (!id || !name) return alert('학번과 이름을 입력하세요.');
         if (state.students.some(s => s.id === id)) return alert('중복 학번입니다.');
         state.students.push({ id, name, career, extended: false, updatedAt: '', entries: [] });
         $('singleStuId').value = ''; $('singleStuName').value = ''; $('singleStuCareer').value = '';
         closeModal('singleStudentModal'); renderAll();
-        callGasWithRetry('saveStudents', { students: state.students });
+        await callGasWithRetry('saveStudents', { students: state.students });
+        await pullLatestForTeacher(false);
       });
 
       document.querySelectorAll('[data-area-tab]').forEach(btn => btn.addEventListener('click', () => {
