@@ -535,6 +535,20 @@
           <label class="block text-xs font-semibold text-slate-700 mb-1">과목 세특 작성 조건 (AI 프롬프트 반영)</label>
           <textarea id="cfgCondition" rows="4" class="w-full px-3 py-1.5 text-xs inp"></textarea>
         </div>
+        <div class="border-t border-slate-200 pt-3 space-y-2">
+          <div class="text-xs font-bold text-[#1e3a5f]">관리자 PIN 변경 (선택)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">현재 PIN</label>
+              <input id="cfgCurrentPin" type="password" placeholder="현재 PIN 입력" class="w-full px-2.5 py-1.5 text-xs inp" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">새 PIN (4자 이상)</label>
+              <input id="cfgNewPin" type="password" placeholder="새 PIN 입력" class="w-full px-2.5 py-1.5 text-xs inp" />
+            </div>
+          </div>
+          <p id="cfgPinErr" class="text-xs text-red-700 hidden"></p>
+        </div>
         <div class="flex justify-end gap-2 pt-2">
           <button onclick="closeModal('teacherConfigModal')" class="px-3 py-1.5 text-xs btn-secondary">취소</button>
           <button onclick="saveTeacherConfig()" class="px-4 py-1.5 text-xs font-semibold btn-primary">설정 저장</button>
@@ -588,13 +602,15 @@
     ];
 
     const BAN_WORDS = ["수상", "대회", "1등", "2등", "3등", "자격증", "올림피아드", "EBS", "학원", "과외", "토익", "토플"];
+    const DEFAULT_TEACHER_PIN_HASH = "7c18ba6701cdd666cb6d62a5c78de31fc33d8480400ed7850d9388db9a22cb97";
+    const PIN_STORE_KEY = "neismate_math_teacher_pin_hash_v2";
     const STORE_KEY = "neismate_math_state_v2";
     const DRAFT_KEY = "neismate_math_local_drafts_v2";
     const QUEUE_KEY = "neismate_math_pending_queue_v2";
 
     let state = {
       config: { ...DEFAULT_CONFIG },
-      teacherPinHash: null,
+      teacherPinHash: DEFAULT_TEACHER_PIN_HASH,
       deadline: "",
       students: [
         { id: "20101", name: "김민수", career: "수학교육과", pwHash: null, isInitPw: true, extended: false, updatedAt: "2026-12-20 14:10" },
@@ -649,6 +665,8 @@
     }
 
     function saveLocal() {
+      if (!state.teacherPinHash) state.teacherPinHash = DEFAULT_TEACHER_PIN_HASH;
+      localStorage.setItem(PIN_STORE_KEY, state.teacherPinHash);
       localStorage.setItem(STORE_KEY, JSON.stringify(state));
       localStorage.setItem(QUEUE_KEY, JSON.stringify(pendingQueue));
       updateSyncUI();
@@ -661,6 +679,13 @@
           const parsed = JSON.parse(raw);
           state = { ...state, ...parsed, config: { ...DEFAULT_CONFIG, ...(parsed.config || {}) } };
         }
+        const savedPinHash = localStorage.getItem(PIN_STORE_KEY);
+        if (savedPinHash) {
+          state.teacherPinHash = savedPinHash;
+        } else if (!state.teacherPinHash) {
+          state.teacherPinHash = DEFAULT_TEACHER_PIN_HASH;
+        }
+        localStorage.setItem(PIN_STORE_KEY, state.teacherPinHash);
         const q = localStorage.getItem(QUEUE_KEY);
         if (q) pendingQueue = JSON.parse(q);
       } catch (e) {}
@@ -726,10 +751,13 @@
 
     // Role Gate & Auth
     function initGateUI() {
-      const hasPin = !!state.teacherPinHash;
-      document.getElementById("teacherGateTitle").textContent = hasPin ? "교사용 PIN 로그인" : "교사용 PIN 최초 설정";
-      document.getElementById("teacherPinConfirmWrap").classList.toggle("hidden", hasPin);
-      document.getElementById("teacherPinBtn").textContent = hasPin ? "교사 인증" : "PIN 설정 및 입장";
+      if (!state.teacherPinHash) {
+        state.teacherPinHash = DEFAULT_TEACHER_PIN_HASH;
+        localStorage.setItem(PIN_STORE_KEY, state.teacherPinHash);
+      }
+      document.getElementById("teacherGateTitle").textContent = "교사용 PIN 로그인";
+      document.getElementById("teacherPinConfirmWrap").classList.add("hidden");
+      document.getElementById("teacherPinBtn").textContent = "교사 인증";
     }
 
     async function ensureTeacherAccess() {
@@ -743,23 +771,12 @@
         return;
       }
 
-      if (!state.teacherPinHash) {
-        const confirmPin = document.getElementById("teacherPinConfirm").value.trim();
-        if (pin !== confirmPin) {
-          err.textContent = "PIN 확인 값이 일치하지 않습니다.";
-          err.classList.remove("hidden");
-          return;
-        }
-        state.teacherPinHash = await sha256(pin);
-        saveLocal();
-        toast("교사 PIN이 설정되었습니다.");
-      } else {
-        const h = await sha256(pin);
-        if (h !== state.teacherPinHash) {
-          err.textContent = "PIN이 일치하지 않습니다.";
-          err.classList.remove("hidden");
-          return;
-        }
+      const expectedHash = localStorage.getItem(PIN_STORE_KEY) || state.teacherPinHash || DEFAULT_TEACHER_PIN_HASH;
+      const h = await sha256(pin);
+      if (h !== expectedHash) {
+        err.textContent = "관리자 PIN이 일치하지 않습니다.";
+        err.classList.remove("hidden");
+        return;
       }
 
       currentRole = "teacher";
@@ -1555,19 +1572,50 @@
         document.getElementById("cfgGasUrl").value = state.config.gasUrl || "";
         document.getElementById("cfgSubject").value = state.config.subject || "";
         document.getElementById("cfgCondition").value = state.config.condition || "";
+        document.getElementById("cfgCurrentPin").value = "";
+        document.getElementById("cfgNewPin").value = "";
+        document.getElementById("cfgPinErr").classList.add("hidden");
       }
       document.getElementById(id).classList.remove("hidden");
     }
     function closeModal(id) {
       document.getElementById(id).classList.add("hidden");
     }
-    function saveTeacherConfig() {
+    async function saveTeacherConfig() {
+      if (currentRole !== "teacher") return;
+      const pinErr = document.getElementById("cfgPinErr");
+      pinErr.classList.add("hidden");
+
+      const curPin = document.getElementById("cfgCurrentPin").value.trim();
+      const newPin = document.getElementById("cfgNewPin").value.trim();
+      let pinChanged = false;
+
+      if (curPin || newPin) {
+        const expectedHash = localStorage.getItem(PIN_STORE_KEY) || state.teacherPinHash || DEFAULT_TEACHER_PIN_HASH;
+        const curHash = await sha256(curPin);
+        if (curHash !== expectedHash) {
+          pinErr.textContent = "현재 PIN이 일치하지 않아 PIN을 변경할 수 없습니다.";
+          pinErr.classList.remove("hidden");
+          return;
+        }
+        if (newPin.length < 4) {
+          pinErr.textContent = "새 PIN은 4자 이상이어야 합니다.";
+          pinErr.classList.remove("hidden");
+          return;
+        }
+        state.teacherPinHash = await sha256(newPin);
+        localStorage.setItem(PIN_STORE_KEY, state.teacherPinHash);
+        pinChanged = true;
+      }
+
       state.config.gasUrl = document.getElementById("cfgGasUrl").value.trim();
       state.config.subject = document.getElementById("cfgSubject").value.trim();
       state.config.condition = document.getElementById("cfgCondition").value.trim();
       saveLocal();
+      document.getElementById("cfgCurrentPin").value = "";
+      document.getElementById("cfgNewPin").value = "";
       closeModal("teacherConfigModal");
-      toast("교사 초기 설정이 저장되었습니다.");
+      toast(pinChanged ? "설정 및 관리자 PIN이 변경되었습니다." : "교사 초기 설정이 저장되었습니다.");
     }
 
     loadLocal();
