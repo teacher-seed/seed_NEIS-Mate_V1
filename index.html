@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>NEIS-Mate | 담임용 학생부(자율·진로·행특) 보조</title>
   <style>
     :root {
@@ -618,7 +619,7 @@
       </div>
       <div class="modal-body">
         <div class="note" style="margin-top:0;">
-          동료 교사에게 공유할 때 각자 자신의 이름(예: <code>NEIS-Mate</code>)과 GAS 웹앱 URL, 영역별 세특 조건을 저장합니다.
+          각 저장소 경로별로 설정과 데이터가 분리됩니다. 이 앱 전용 GAS 웹앱 URL을 입력해 주세요.
         </div>
         <label class="field">앱 표시 이름 (Workspace 제목)</label>
         <input type="text" id="cfgWorkspaceName" placeholder="예: NEIS-Mate" />
@@ -652,7 +653,7 @@
         <div class="manual-step"><strong>1단계.</strong> 새 구글 시트를 만들고 <b>확장 프로그램 → Apps Script</b>에 <code>Code.gs</code>를 붙여넣습니다.</div>
         <div class="manual-step"><strong>2단계.</strong> <b>배포 → 새 배포 → 웹 앱</b>(실행: 나, 액세스: 모든 사용자) 후 <code>/exec</code> URL을 <b>교사 초기 설정</b>에 저장합니다.</div>
         <div class="manual-step"><strong>3단계.</strong> <b>연습용 샘플 삭제</b> 또는 <b>전체 명단·입력 초기화</b>로 정리한 뒤 <b>엑셀 일괄 등록</b>으로 학급 명단을 넣습니다.</div>
-        <div class="manual-step"><strong>시트까지 완전히 비우고 싶을 때.</strong> 앱의 <b>전체 명단·입력 초기화</b>는 실수 방지를 위해 화면(브라우저 메모리)과 로컬 임시저장소만 비웁니다. 구글 시트 데이터까지 지우려면 시트를 직접 열어 <code>Students</code>, <code>Entries</code>, <code>Drafts</code> 탭의 <b>2행 이하만 드래그해 행 삭제</b>하세요(1행 헤더는 유지).</div>
+        <div class="manual-step"><strong>시트까지 완전히 비우고 싶을 때.</strong> 앱의 <b>전체 명단·입력 초기화</b>는 화면과 로컬 임시저장소만 비웁니다. 구글 시트 데이터까지 지우려면 시트를 직접 열어 <code>Students</code>, <code>Entries</code>, <code>Drafts</code> 탭의 <b>2행 이하만 드래그해 행 삭제</b>하세요(1행 헤더는 유지).</div>
       </div>
     </div>
   </div>
@@ -693,8 +694,13 @@
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       const $ = id => document.getElementById(id);
+
+      // 경로(pathname) 기반으로 앱별 localStorage 키 자동 분리 (다른 저장소와 충돌 방지)
+      const SAFE_PATH = (location.pathname || 'root').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
+      const APP_PREFIX = `neis_mate_${SAFE_PATH}_`;
+
+      // ★ 이 앱 전용 GAS 웹앱 URL(/exec)을 아래에 입력하세요.
       const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxLvpHzliWOblMh8KTWQe-Q4FRdpQT4-b1O130Ru0-Qoue0pI4VoYHwsCrki7Ccwn85Fg/exec';
-      const DEFAULT_WORKSPACE_NAME = 'NEIS-Mate';
       const DEFAULT_TEACHER_PIN = '84951620';
       const MIN_CHARS = 100;
       const BYTE_LIMITS = { '자율': 1500, '진로': 1500, '행특': 900 };
@@ -710,13 +716,13 @@
       };
       const BAN_WORDS = ['수상', '대회', '1등', '대상', '최우수', '금상', '토익', '자격증', '서울대', '연세대', '고려대', '학원', '교외'];
       const MODAL_IDS = ['changePinModal', 'changePwModal', 'setupModal', 'manualModal', 'bulkStudentModal', 'singleStudentModal'];
-      const TEACHER_PIN_HASH_KEY = 'neis_mate_teacher_pin_hash_v1';
 
+      const TEACHER_PIN_HASH_KEY = `${APP_PREFIX}teacher_pin_hash_v1`;
       const STORAGE_KEYS = {
-        config: 'neis_mate_config',
-        activities: 'neis_mate_activities',
-        localDrafts: 'neis_mate_local_drafts_v1',
-        pendingQueue: 'neis_mate_pending_queue_v1'
+        config: `${APP_PREFIX}config`,
+        activities: `${APP_PREFIX}activities`,
+        localDrafts: `${APP_PREFIX}local_drafts_v1`,
+        pendingQueue: `${APP_PREFIX}pending_queue_v1`
       };
 
       const DEFAULT_ACTIVITIES = [
@@ -734,7 +740,7 @@
 
       const savedConfig = safeParse(STORAGE_KEYS.config, {});
       let config = {
-        workspaceName: savedConfig.workspaceName || DEFAULT_WORKSPACE_NAME,
+        workspaceName: savedConfig.workspaceName || 'NEIS-Mate',
         gasUrl: (savedConfig.gasUrl || '').trim() || DEFAULT_GAS_URL,
         conditions: Object.assign({
           '자율': '공동체 기여와 역할 수행 과정 중심',
@@ -792,8 +798,7 @@
         const expectedHash = await getActiveTeacherPinHash();
         const input = prompt('교사용 PIN을 입력하세요.');
         if (!input) return false;
-        const inputHash = await sha256Hex(input.trim());
-        if (inputHash === expectedHash) {
+        if ((await sha256Hex(input.trim())) === expectedHash) {
           teacherUnlocked = true;
           return true;
         }
@@ -1003,8 +1008,8 @@
       }
 
       function renderHeaderConfig() {
-        $('workspaceTitle').textContent = config.workspaceName || DEFAULT_WORKSPACE_NAME;
-        document.title = `${config.workspaceName || DEFAULT_WORKSPACE_NAME} | 담임용 학생부(자율·진로·행특) 보조`;
+        $('workspaceTitle').textContent = config.workspaceName || 'NEIS-Mate';
+        document.title = `${config.workspaceName || 'NEIS-Mate'} | 담임용 학생부(자율·진로·행특) 보조`;
         const isTeacher = state.role === 'teacher';
         $('teacherTopbarActions')?.classList.toggle('hidden', !isTeacher);
         const badge = $('configStatusBadge');
@@ -1516,7 +1521,7 @@
           });
         });
 
-        const wsName = (config.workspaceName || DEFAULT_WORKSPACE_NAME).replace(/[\\/:*?"<>|]/g, '_');
+        const wsName = (config.workspaceName || 'NEIS-Mate').replace(/[\\/:*?"<>|]/g, '_');
         const suffix = includeMemo ? '_메모포함' : '';
         downloadTextFile(`${wsName}_학급_학생기록${suffix}.csv`, '\uFEFF' + rows.join('\n'), 'text/csv;charset=utf-8');
       });
@@ -1580,7 +1585,7 @@
 
       $('btnSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('교사 초기 설정')) return;
-        $('cfgWorkspaceName').value = config.workspaceName || DEFAULT_WORKSPACE_NAME;
+        $('cfgWorkspaceName').value = config.workspaceName || 'NEIS-Mate';
         $('cfgGasUrl').value = config.gasUrl || '';
         $('cfgCondAutonomy').value = config.conditions?.['자율'] || '';
         $('cfgCondCareer').value = config.conditions?.['진로'] || '';
@@ -1600,7 +1605,7 @@
 
       $('btnSaveSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('교사 초기 설정 저장')) return;
-        config.workspaceName = $('cfgWorkspaceName').value.trim() || DEFAULT_WORKSPACE_NAME;
+        config.workspaceName = $('cfgWorkspaceName').value.trim() || 'NEIS-Mate';
         config.gasUrl = $('cfgGasUrl').value.trim() || DEFAULT_GAS_URL;
         config.conditions = { '자율': $('cfgCondAutonomy').value.trim(), '진로': $('cfgCondCareer').value.trim(), '행특': $('cfgCondBehavior').value.trim() };
         safeSave(STORAGE_KEYS.config, config); closeModal('setupModal'); renderAll();
@@ -1608,11 +1613,7 @@
       });
       $('btnClearSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('설정 초기화')) return;
-        config = {
-          workspaceName: DEFAULT_WORKSPACE_NAME,
-          gasUrl: DEFAULT_GAS_URL,
-          conditions: { '자율': '', '진로': '', '행특': '' }
-        };
+        config = { workspaceName: 'NEIS-Mate', gasUrl: DEFAULT_GAS_URL, conditions: { '자율': '', '진로': '', '행특': '' } };
         try { localStorage.removeItem(STORAGE_KEYS.config); } catch (_) {}
         closeModal('setupModal'); renderAll();
       });
