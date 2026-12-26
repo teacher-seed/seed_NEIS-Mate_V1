@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>NEIS-Mate | 담임용 학생부(자율·진로·행특) 보조</title>
+  <title>NEIS-Mate V_1(남) | 담임용 학생부(자율·진로·행특) 보조</title>
   <style>
     :root {
       --bg: #f6f5f1;
@@ -263,7 +263,7 @@
 
   <header class="topbar">
     <div class="brand">
-      <h1 id="workspaceTitle">NEIS-Mate</h1>
+      <h1 id="workspaceTitle">NEIS-Mate V_1(남)</h1>
       <span>담임용 학생부(자율·진로·행특) 보조</span>
     </div>
     <div id="teacherTopbarActions" class="topbar-actions hidden">
@@ -296,7 +296,7 @@
   <section id="roleGateView" class="container" style="max-width:720px; margin-top:24px;">
     <div class="panel">
       <div class="panel-head">
-        <span>NEIS-Mate 접속 — 게이트 및 로그인</span>
+        <span>NEIS-Mate V_1(남) 접속 — 게이트 및 로그인</span>
         <span class="badge">보안 게이트</span>
       </div>
       <div class="panel-body">
@@ -619,10 +619,10 @@
       </div>
       <div class="modal-body">
         <div class="note" style="margin-top:0;">
-          각 저장소 경로별로 설정과 데이터가 분리됩니다. 이 앱 전용 GAS 웹앱 URL을 입력해 주세요.
+          각 저장소 경로별로 브라우저 설정이 자동 분리됩니다. 이 앱 전용 GAS 웹앱 URL을 입력해 주세요.
         </div>
         <label class="field">앱 표시 이름 (Workspace 제목)</label>
-        <input type="text" id="cfgWorkspaceName" placeholder="예: NEIS-Mate" />
+        <input type="text" id="cfgWorkspaceName" placeholder="예: NEIS-Mate V_1(남)" />
         <label class="field">GAS 웹앱 URL (<code>/exec</code> 주소)</label>
         <input type="text" id="cfgGasUrl" placeholder="https://script.google.com/macros/s/.../exec" />
 
@@ -695,12 +695,13 @@
     document.addEventListener('DOMContentLoaded', () => {
       const $ = id => document.getElementById(id);
 
-      // 경로(pathname) 기반으로 앱별 localStorage 키 자동 분리 (다른 저장소와 충돌 방지)
+      // 경로(pathname) 기반 localStorage 키 자동 분리 (다른 저장소·기기와 충돌 방지)
       const SAFE_PATH = (location.pathname || 'root').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'root';
       const APP_PREFIX = `neis_mate_${SAFE_PATH}_`;
 
-      // ★ 이 앱 전용 GAS 웹앱 URL(/exec)을 아래에 입력하세요.
+      // ★ 이 앱(NEIS-Mate V_1(남)) 전용 GAS 웹앱 URL(/exec)을 아래 따옴표 안에 붙여넣으세요.
       const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxLvpHzliWOblMh8KTWQe-Q4FRdpQT4-b1O130Ru0-Qoue0pI4VoYHwsCrki7Ccwn85Fg/exec';
+      const DEFAULT_WORKSPACE_NAME = 'NEIS-Mate V_1(남)';
       const DEFAULT_TEACHER_PIN = '84951620';
       const MIN_CHARS = 100;
       const BYTE_LIMITS = { '자율': 1500, '진로': 1500, '행특': 900 };
@@ -740,7 +741,7 @@
 
       const savedConfig = safeParse(STORAGE_KEYS.config, {});
       let config = {
-        workspaceName: savedConfig.workspaceName || 'NEIS-Mate',
+        workspaceName: savedConfig.workspaceName || DEFAULT_WORKSPACE_NAME,
         gasUrl: (savedConfig.gasUrl || '').trim() || DEFAULT_GAS_URL,
         conditions: Object.assign({
           '자율': '공동체 기여와 역할 수행 과정 중심',
@@ -1008,8 +1009,8 @@
       }
 
       function renderHeaderConfig() {
-        $('workspaceTitle').textContent = config.workspaceName || 'NEIS-Mate';
-        document.title = `${config.workspaceName || 'NEIS-Mate'} | 담임용 학생부(자율·진로·행특) 보조`;
+        $('workspaceTitle').textContent = config.workspaceName || DEFAULT_WORKSPACE_NAME;
+        document.title = `${config.workspaceName || DEFAULT_WORKSPACE_NAME} | 담임용 학생부(자율·진로·행특) 보조`;
         const isTeacher = state.role === 'teacher';
         $('teacherTopbarActions')?.classList.toggle('hidden', !isTeacher);
         const badge = $('configStatusBadge');
@@ -1521,7 +1522,7 @@
           });
         });
 
-        const wsName = (config.workspaceName || 'NEIS-Mate').replace(/[\\/:*?"<>|]/g, '_');
+        const wsName = (config.workspaceName || DEFAULT_WORKSPACE_NAME).replace(/[\\/:*?"<>|]/g, '_');
         const suffix = includeMemo ? '_메모포함' : '';
         downloadTextFile(`${wsName}_학급_학생기록${suffix}.csv`, '\uFEFF' + rows.join('\n'), 'text/csv;charset=utf-8');
       });
@@ -1585,7 +1586,7 @@
 
       $('btnSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('교사 초기 설정')) return;
-        $('cfgWorkspaceName').value = config.workspaceName || 'NEIS-Mate';
+        $('cfgWorkspaceName').value = config.workspaceName || DEFAULT_WORKSPACE_NAME;
         $('cfgGasUrl').value = config.gasUrl || '';
         $('cfgCondAutonomy').value = config.conditions?.['자율'] || '';
         $('cfgCondCareer').value = config.conditions?.['진로'] || '';
@@ -1605,7 +1606,7 @@
 
       $('btnSaveSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('교사 초기 설정 저장')) return;
-        config.workspaceName = $('cfgWorkspaceName').value.trim() || 'NEIS-Mate';
+        config.workspaceName = $('cfgWorkspaceName').value.trim() || DEFAULT_WORKSPACE_NAME;
         config.gasUrl = $('cfgGasUrl').value.trim() || DEFAULT_GAS_URL;
         config.conditions = { '자율': $('cfgCondAutonomy').value.trim(), '진로': $('cfgCondCareer').value.trim(), '행특': $('cfgCondBehavior').value.trim() };
         safeSave(STORAGE_KEYS.config, config); closeModal('setupModal'); renderAll();
@@ -1613,7 +1614,7 @@
       });
       $('btnClearSetup')?.addEventListener('click', () => {
         if (!requireTeacherRole('설정 초기화')) return;
-        config = { workspaceName: 'NEIS-Mate', gasUrl: DEFAULT_GAS_URL, conditions: { '자율': '', '진로': '', '행특': '' } };
+        config = { workspaceName: DEFAULT_WORKSPACE_NAME, gasUrl: DEFAULT_GAS_URL, conditions: { '자율': '', '진로': '', '행특': '' } };
         try { localStorage.removeItem(STORAGE_KEYS.config); } catch (_) {}
         closeModal('setupModal'); renderAll();
       });
